@@ -105,6 +105,38 @@ async function saveOutlook(user, code, body, { asAdmin }, audit) {
   return (await query('SELECT expected_voters, target_votes, expected_at, target_at FROM outlook WHERE pu_code = $1', [code]))[0];
 }
 
+/** Admin: save expected voters and/or targets for many units at once (all or nothing).
+    items: [{code, expected_voters?, target_votes?}] — only the fields present are changed. */
+async function saveOutlookBulk(user, items, label, audit) {
+  if (!Array.isArray(items) || !items.length) throw new OutlookError(400, 'Nothing to save.');
+  if (items.length > 1000) throw new OutlookError(400, 'Too many units in one save (limit 1,000).');
+  const pus = new Map((await query('SELECT code, registered_2026 FROM polling_units')).map((p) => [p.code, p]));
+  const errors = []; const clean = [];
+  for (const it of items) {
+    const code = String(it.code || ''); const pu = pus.get(code);
+    if (!pu) { errors.push({ code, error: 'Unknown polling unit.' }); continue; }
+    const hasExp = Object.prototype.hasOwnProperty.call(it, 'expected_voters'), hasTgt = Object.prototype.hasOwnProperty.call(it, 'target_votes');
+    try {
+      const exp = hasExp ? parseCount(it.expected_voters, 'Expected voters') : undefined;
+      const tgt = hasTgt ? parseCount(it.target_votes, 'Target votes') : undefined;
+      const cap = pu.registered_2026;
+      if (cap != null && exp != null && exp > cap) throw new OutlookError(400, `Expected voters (${exp}) is more than the 2026 register (${cap}).`);
+      if (cap != null && tgt != null && tgt > cap) throw new OutlookError(400, `Target (${tgt}) is more than the 2026 register (${cap}).`);
+      if (hasExp || hasTgt) clean.push({ code, hasExp, hasTgt, exp, tgt });
+    } catch (e) { errors.push({ code, error: e.message }); }
+  }
+  if (errors.length) throw new OutlookError(400, `${errors.length} polling unit(s) have invalid figures. Nothing was saved.`, { errors });
+  await tx(async (q) => {
+    for (const c of clean) {
+      await q('INSERT INTO outlook (pu_code) VALUES ($1) ON CONFLICT (pu_code) DO NOTHING', [c.code]);
+      if (c.hasExp) await q(`UPDATE outlook SET expected_voters = $2, expected_by = $3, expected_at = ${NOW} WHERE pu_code = $1`, [c.code, c.exp, user.id]);
+      if (c.hasTgt) await q(`UPDATE outlook SET target_votes = $2, target_by = $3, target_at = ${NOW} WHERE pu_code = $1`, [c.code, c.tgt, user.id]);
+    }
+    await audit(q, user, 'outlook.bulk', { detail: `${String(label || 'bulk').slice(0, 80)}: ${clean.length} polling unit(s) updated (admin)` });
+  });
+  return { saved: clean.length };
+}
+
 /** Per-unit comparison rows. `units` come from loadAll(); filter by agent when given. */
 async function outlookRows(all, { agentId } = {}) {
   const extra = await query(`SELECT p.code, p.registered_2026, o.expected_voters, o.target_votes, o.expected_at, o.target_at
@@ -117,7 +149,7 @@ async function outlookRows(all, { agentId } = {}) {
     .map(({ r, i }) => {
       const x = byCode.get(r.code) || {};
       return {
-        code: r.code, name: r.name, ward: r.ward, lga: r.lga || 'Bende', agent: r.agent_name || null,
+        code: r.code, name: r.name, ward: r.ward, lga: r.lga || 'Bende', agent: r.agent_name || null, agent_id: r.agent_id || null,
         reg2023: r.registered, reg2026: x.registered_2026 ?? null,
         votes2023: { presidential: v23(all.presidential[i]), senate: v23(all.senate[i]), reps: v23(all.reps[i]) },
         expected: x.expected_voters ?? null, target: x.target_votes ?? null,
@@ -126,4 +158,4 @@ async function outlookRows(all, { agentId } = {}) {
     });
 }
 
-module.exports = { OutlookError, getSettings, saveSettings, cleanSettings, planRegister, commitRegister, saveOutlook, outlookRows };
+module.exports = { OutlookError, getSettings, saveSettings, cleanSettings, planRegister, commitRegister, saveOutlook, saveOutlookBulk, outlookRows };

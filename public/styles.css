@@ -239,6 +239,12 @@ td.up { color: var(--ok); } td.down { color: var(--bad); }
 .notice:not(.bad):not(.warn):not(.ok) { background: var(--brand-soft); color: var(--ink); }
 @media (max-width: 600px) { .yb { grid-template-columns: 1fr auto; } .yb-bars { grid-column: 1 / -1; grid-row: 2; } }
 
+.settable input { min-height: 34px; padding: 6px 8px; max-width: 120px; text-align: right; font-variant-numeric: tabular-nums; }
+.settable td { vertical-align: middle; }
+input.invalid { border-color: var(--bad); outline-color: var(--bad); background: var(--bad-soft); }
+.spreadbox { background: var(--bg); box-shadow: none; }
+.modal:has(.settable) { width: min(980px, 100%); }
+
 /* print (browser Ctrl+P): hide controls, keep the analysis */
 @media print {
   .topbar, .ops, .filterbar button, .filterbar .seg, .tableview, #toast, .viztip, .rank-search { display: none !important; }

@@ -197,23 +197,30 @@ test('2026 register upload, expected voters, targets and party settings', async 
   assert.equal(mine.units[0].reg2023, 1290);
   assert.equal(mine.units[0].reg2026, 1400);
   assert.equal(mine.settings.party_name, 'Our Party');
-  assert.equal((await call('PUT', '/api/my/outlook/01-04-02-001', { expected_voters: 1500 }, oa)).status, 400, 'above 2026 register');
-  assert.equal((await call('PUT', '/api/my/outlook/01-04-02-002', { expected_voters: 10 }, oa)).status, 403, 'not their unit');
-  assert.equal((await call('PUT', '/api/my/outlook/01-04-02-001', { expected_voters: -1 }, oa)).status, 400);
-  const saved = await call('PUT', '/api/my/outlook/01-04-02-001', { expected_voters: 700, target_votes: 400 }, oa);
-  assert.equal(saved.status, 200);
-  assert.equal(saved.json.expected_voters, 700);
-  // partial update keeps the other field
-  await call('PUT', '/api/my/outlook/01-04-02-001', { expected_voters: 720 }, oa);
-  // admin can override a target on any unit
+  // agents can no longer set their own figures — only the administrator can
+  assert.equal((await call('PUT', '/api/my/outlook/01-04-02-001', { expected_voters: 700, target_votes: 400 }, oa)).status, 403);
+  // admin bulk save for an agent's units: one bad figure means nothing is saved
+  const badBulk = await call('PUT', '/api/admin/outlook', { items: [{ code: '01-04-02-001', expected_voters: 700, target_votes: 400 }, { code: '01-04-02-002', expected_voters: 5000 }], label: 'agent test' }, admin);
+  assert.equal(badBulk.status, 400, 'above the 2026 register');
+  assert.equal(badBulk.json.errors[0].code, '01-04-02-002');
+  assert.equal((await call('GET', '/api/admin/outlook', null, admin)).json.units.find((x) => x.code === '01-04-02-001').expected, null, 'all-or-nothing');
+  const bulk = await call('PUT', '/api/admin/outlook', { items: [{ code: '01-04-02-001', expected_voters: 700, target_votes: 400 }, { code: '01-04-02-002', expected_voters: 600, target_votes: 300 }], label: 'agent test' }, admin);
+  assert.equal(bulk.status, 200);
+  assert.equal(bulk.json.saved, 2);
+  // single-unit admin edit; partial update keeps the other field
+  assert.equal((await call('PUT', '/api/admin/outlook/01-04-02-001', { expected_voters: 720 }, admin)).status, 200);
   assert.equal((await call('PUT', '/api/admin/outlook/01-04-02-001', { target_votes: 450 }, admin)).status, 200);
+  // agent sees what the admin set
+  const seen = (await call('GET', '/api/my/outlook', null, oa)).json.units[0];
+  assert.deepEqual([seen.expected, seen.target], [720, 450]);
   const all = (await call('GET', '/api/admin/outlook', null, admin)).json;
   const u = all.units.find((x) => x.code === '01-04-02-001');
   assert.deepEqual([u.expected, u.target, u.reg2026], [720, 450, 1400]);
   assert.equal(all.units.length, 214);
-  // agents cannot reach admin outlook, settings or upload
+  // agents cannot reach admin outlook, bulk save, settings or upload
+  assert.equal((await call('PUT', '/api/admin/outlook', { items: [{ code: '01-04-02-001', target_votes: 1 }] }, oa)).status, 403);
   assert.equal((await call('GET', '/api/admin/outlook', null, oa)).status, 403);
   assert.equal((await call('POST', '/api/admin/register-2026', { rows }, oa)).status, 403);
   const act = (await call('GET', '/api/admin/activity?limit=50', null, admin)).json.activity.map((a) => a.action);
-  assert.ok(act.includes('register2026.upload') && act.includes('outlook.save') && act.includes('settings.update'));
+  assert.ok(act.includes('register2026.upload') && act.includes('outlook.save') && act.includes('outlook.bulk') && act.includes('settings.update'));
 });
