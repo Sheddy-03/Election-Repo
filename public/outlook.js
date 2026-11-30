@@ -231,13 +231,14 @@ function outlookView(root) {
 
   function agentSection(units, S) {
     const by = new Map();
-    for (const u of units) { const k = u.agent || 'Unassigned'; const a = by.get(k) || { name: k, n: 0, exp: 0, tgt: 0, expN: 0, tgtN: 0, met: 0 }; a.n++; if (u.expected !== null) { a.exp += u.expected; a.expN++; } if (u.target !== null) { a.tgt += u.target; a.tgtN++; } if (targetStatus(u) === 'met') a.met++; by.set(k, a); }
+    for (const u of units) { const k = u.agent_id || 0; const a = by.get(k) || { id: u.agent_id, name: u.agent || 'Unassigned', n: 0, exp: 0, tgt: 0, expN: 0, tgtN: 0, met: 0 }; a.n++; if (u.expected !== null) { a.exp += u.expected; a.expN++; } if (u.target !== null) { a.tgt += u.target; a.tgtN++; } if (targetStatus(u) === 'met') a.met++; by.set(k, a); }
     const rows = [...by.values()].sort((a, b) => (b.tgt ? b.exp / b.tgt : 0) - (a.tgt ? a.exp / a.tgt : 0));
     const max = Math.max(1, ...rows.flatMap((r) => [r.exp, r.tgt]));
-    return section('Agent targets', `Expected voters (bar) against ${partyLabel(S)} target (orange line), per agent.`,
-      h('div', { class: 'card' }, h('div', { class: 'tablewrap' }, h('table', h('thead', h('tr', ['Agent', 'Units', 'Expected voters', 'Target', 'Progress', '', 'Units met'].map((x, i) => h('th', { class: [1, 2, 3, 6].includes(i) ? 'num' : '' }, x)))),
+    return section('Agent targets', `Set each agent's expected voters and ${partyLabel(S)} target with “Set targets”. Bar = expected voters, orange line = target.`,
+      h('div', { class: 'card' }, h('div', { class: 'tablewrap' }, h('table', h('thead', h('tr', ['Agent', 'Units', 'Expected voters', 'Target', 'Progress', '', 'Units met', ''].map((x, i) => h('th', { class: [1, 2, 3, 6].includes(i) ? 'num' : '' }, x)))),
         h('tbody', rows.map((r) => h('tr', h('td', r.name), h('td', { class: 'num' }, r.n), h('td', { class: 'num' }, r.expN ? fmt(r.exp) : '—'), h('td', { class: 'num' }, r.tgtN ? fmt(r.tgt) : '—'),
-          h('td', { style: 'min-width:160px' }, bullet(r.expN ? r.exp : null, r.tgtN ? r.tgt : null, max)), h('td', { class: 'num small' }, r.tgt ? pct(r.exp / r.tgt, 0) : '—'), h('td', { class: 'num' }, `${r.met}/${r.n}`))))))));
+          h('td', { style: 'min-width:160px' }, bullet(r.expN ? r.exp : null, r.tgtN ? r.tgt : null, max)), h('td', { class: 'num small' }, r.tgt ? pct(r.exp / r.tgt, 0) : '—'), h('td', { class: 'num' }, `${r.met}/${r.n}`),
+          h('td', { class: 'right' }, h('button', { class: 'btn small', onclick: () => agentTargetsDialog(r.name, units.filter((u) => (u.agent_id || 0) === (r.id || 0)), S, load) }, 'Set targets')))))))));
   }
 
   function tableSection(units, S, C) {
@@ -250,11 +251,11 @@ function outlookView(root) {
     const search = h('input', { type: 'search', class: 'ol-search', placeholder: 'Search polling unit, code, ward or agent…', value: st.q, oninput: (e) => { st.q = e.target.value; const c = e.target.selectionStart; paint(); const n = document.querySelector('.ol-search'); if (n) { n.focus(); n.setSelectionRange(c, c); } } });
     const th = ([k, l, num]) => h('th', { class: (num ? 'num ' : '') + 'sortable', tabindex: '0', 'aria-sort': st.sort === k ? (st.dir > 0 ? 'ascending' : 'descending') : 'none',
       onclick: () => { if (st.sort === k) st.dir *= -1; else { st.sort = k; st.dir = num ? -1 : 1; } paint(); }, onkeydown: (e) => { if (e.key === 'Enter') e.target.click(); } }, l, st.sort === k ? (st.dir > 0 ? ' ▲' : ' ▼') : '');
-    return section('Every polling unit', 'Click a row to set or correct expected voters and the target (admin override).',
+    return section('Every polling unit', 'Click a row to set or change that unit\'s expected voters and target.',
       h('div', { class: 'card' }, h('div', { class: 'row', style: 'align-items:center;margin-bottom:10px' }, h('div', { class: 'field' }, search), h('span', { class: 'muted small' }, `${rows.length} units`)),
         h('div', { class: 'tablewrap' }, h('table', { class: 'oltable' }, h('thead', h('tr', cols.map(th))),
           h('tbody', shown.map((u) => { const d = u.reg2026 === null ? null : u.reg2026 - u.reg2023; const k = targetStatus(u);
-            return h('tr', { class: 'click', onclick: () => editOutlook(u, S, true, load) },
+            return h('tr', { class: 'click', onclick: () => editOutlook(u, S, load) },
               h('td', { class: 'nowrap small' }, u.code), h('td', u.name), h('td', { class: 'small' }, u.ward), h('td', { class: 'num' }, fmt(u.reg2023)), h('td', { class: 'num' }, fmt(u.reg2026)),
               h('td', { class: 'num small ' + (d > 0 ? 'up' : d < 0 ? 'down' : '') }, d === null ? '—' : signedPct(u.reg2023 ? d / u.reg2023 : null)),
               h('td', { class: 'num' }, fmt(u.votes2023[C].total)), h('td', { class: 'num' }, fmt(u.expected)), h('td', { class: 'num' }, fmt(u.target)),
@@ -267,7 +268,8 @@ function outlookView(root) {
 }
 
 // ---------- edit expected / target (agent for own units, admin for any) ----------
-function editOutlook(u, S, asAdmin, reload) {
+function editOutlook(u, S, reload) {
+  const asAdmin = true; // only administrators set expected voters and targets
   const err = h('div', { class: 'notice bad', hidden: true });
   const cap = u.reg2026;
   const exp = h('input', { id: 'o-exp', inputmode: 'numeric', pattern: '[0-9]*', value: u.expected ?? '', autocomplete: 'off' });
@@ -283,13 +285,13 @@ function editOutlook(u, S, asAdmin, reload) {
   exp.oninput = tgt.oninput = refresh;
   const save = h('button', { class: 'btn', type: 'button', onclick: async () => {
     save.disabled = true;
-    try { await api('PUT', `/api/${asAdmin ? 'admin' : 'my'}/outlook/${u.code}`, { expected_voters: num(exp), target_votes: num(tgt) }); toast('Saved.'); box.close(); reload && reload(); }
+    try { await api('PUT', `/api/admin/outlook/${u.code}`, { expected_voters: num(exp), target_votes: num(tgt) }); toast('Saved.'); box.close(); reload && reload(); }
     catch (e) { err.textContent = e.message; err.hidden = false; save.disabled = false; }
   } }, 'Save');
   const v = u.votes2023;
   const box = modal(u.name, h('div',
     h('p', { class: 'muted small' }, `${u.code} · ${u.ward} · Bende LGA`),
-    asAdmin && h('p', { class: 'notice warn' }, 'Administrator override — recorded in the activity log.'),
+    asAdmin && h('p', { class: 'notice' }, 'Changes are recorded in the activity log.'),
     h('div', { class: 'grid facts' },
       h('div', h('span', 'Registered 2023'), h('b', fmt(u.reg2023))), h('div', h('span', 'Registered 2026'), h('b', fmt(u.reg2026))),
       ...CONTESTS.map(([k, l]) => h('div', h('span', `2023 votes · ${l.replace('House of Reps', 'Reps')}`), h('b', fmt(v[k].total)))),
@@ -301,6 +303,73 @@ function editOutlook(u, S, asAdmin, reload) {
   refresh();
 }
 
+// ---------- admin: set targets for all of one agent's units ----------
+/** Split a total across units in proportion to weights, whole numbers, capped per unit (largest remainder). */
+function spread(total, weights, caps) {
+  const W = weights.reduce((a, b) => a + b, 0);
+  if (!W) return weights.map(() => 0);
+  const raw = weights.map((w) => (total * w) / W);
+  const out = raw.map((x, i) => Math.min(Math.floor(x), caps[i] ?? Infinity));
+  let left = total - out.reduce((a, b) => a + b, 0);
+  const order = raw.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0]).map(([, i]) => i);
+  for (let pass = 0; left > 0 && pass < 3; pass++) for (const i of order) { if (left <= 0) break; if (out[i] < (caps[i] ?? Infinity)) { out[i]++; left--; } }
+  return out;
+}
+
+function agentTargetsDialog(agentName, units, S, reload) {
+  if (!units.length) return toast('This row has no polling units.', true);
+  const err = h('div', { class: 'notice bad', hidden: true });
+  const cells = units.map((u) => ({ u,
+    exp: h('input', { inputmode: 'numeric', value: u.expected ?? '', 'aria-label': `Expected voters, ${u.name}`, oninput: () => totals() }),
+    tgt: h('input', { inputmode: 'numeric', value: u.target ?? '', 'aria-label': `Target votes, ${u.name}`, oninput: () => totals() }) }));
+  const val = (el) => (el.value.trim() === '' ? null : Number(el.value.replace(/[,\s]/g, '')));
+  const foot = h('tr', { class: 'current' });
+  function totals() {
+    let bad = '';
+    for (const c of cells) for (const [el, what] of [[c.exp, 'Expected voters'], [c.tgt, 'Target']]) {
+      const v = val(el); el.classList.remove('invalid');
+      if (v !== null && (!Number.isInteger(v) || v < 0)) { el.classList.add('invalid'); bad ||= `${c.u.name}: ${what} must be a whole number.`; }
+      else if (v !== null && c.u.reg2026 != null && v > c.u.reg2026) { el.classList.add('invalid'); bad ||= `${c.u.name}: ${what} (${fmt(v)}) is more than the 2026 register (${fmt(c.u.reg2026)}).`; }
+    }
+    err.textContent = bad; err.hidden = !bad; save.disabled = !!bad;
+    const sum = (k) => cells.reduce((a, c) => a + (val(c[k]) || 0), 0);
+    foot.replaceChildren(h('td', h('b', 'Total')), h('td'), h('td', { class: 'num' }, fmt(sumBy(units, (u) => u.reg2026 ?? 0))), h('td', { class: 'num' }, fmt(sumBy(units, (u) => u.votes2023.presidential.total ?? 0))), h('td', { class: 'num' }, h('b', fmt(sum('exp')))), h('td', { class: 'num' }, h('b', fmt(sum('tgt')))));
+  }
+  // helper: type a total for the agent and spread it across the units
+  const tExp = h('input', { inputmode: 'numeric', placeholder: 'e.g. 3000' }), tTgt = h('input', { inputmode: 'numeric', placeholder: 'e.g. 1800' });
+  const basis = h('select', h('option', { value: 'reg2026' }, '2026 registered voters'), h('option', { value: 'reg2023' }, '2023 registered voters'), h('option', { value: 'v23' }, '2023 votes cast (Presidential)'));
+  const doSpread = () => {
+    const w = units.map((u) => (basis.value === 'v23' ? u.votes2023.presidential.total ?? 0 : basis.value === 'reg2023' ? u.reg2023 : u.reg2026 ?? u.reg2023));
+    const caps = units.map((u) => u.reg2026 ?? undefined);
+    for (const [input, key] of [[tExp, 'exp'], [tTgt, 'tgt']]) {
+      if (input.value.trim() === '') continue;
+      const t = Number(input.value.replace(/[,\s]/g, ''));
+      if (!Number.isInteger(t) || t < 0) { toast('Totals must be whole numbers.', true); return; }
+      spread(t, w, caps).forEach((v, i) => { cells[i][key].value = v; });
+    }
+    totals();
+  };
+  const save = h('button', { class: 'btn', onclick: async () => {
+    save.disabled = true;
+    try {
+      const items = cells.map((c) => ({ code: c.u.code, expected_voters: val(c.exp), target_votes: val(c.tgt) }));
+      const r = await api('PUT', '/api/admin/outlook', { items, label: `agent ${agentName}` });
+      toast(`Saved ${r.saved} polling unit(s) for ${agentName}.`); box.close(); reload && reload();
+    } catch (e) { err.textContent = e.message + (e.data?.errors ? ' ' + e.data.errors.slice(0, 3).map((x) => `${x.code}: ${x.error}`).join(' ') : ''); err.hidden = false; save.disabled = false; }
+  } }, 'Save all');
+  const box = modal(`Set targets · ${agentName}`, h('div',
+    h('p', { class: 'muted small' }, `${units.length} polling unit(s). Enter figures per unit, or type a total for this agent and spread it across the units. Figures can't exceed a unit's 2026 register. Changes are recorded in the activity log.`),
+    h('div', { class: 'card spreadbox' }, h('div', { class: 'row' },
+      h('div', { class: 'field' }, h('label', `Total expected voters`), tExp), h('div', { class: 'field' }, h('label', `Total ${S.party_name || 'party'} target`), tTgt),
+      h('div', { class: 'field' }, h('label', 'Spread in proportion to'), basis), h('div', h('button', { class: 'btn ghost', type: 'button', onclick: doSpread }, 'Spread across units')))),
+    h('div', { class: 'tablewrap' }, h('table', { class: 'settable' },
+      h('thead', h('tr', ['Polling unit', 'Ward', 'Reg. 2026', '2023 votes', 'Expected voters', 'Target'].map((x, i) => h('th', { class: i > 1 ? 'num' : '' }, x)))),
+      h('tbody', cells.map((c) => h('tr', h('td', h('div', c.u.name), h('div', { class: 'muted small' }, c.u.code)), h('td', { class: 'small' }, c.u.ward),
+        h('td', { class: 'num' }, fmt(c.u.reg2026)), h('td', { class: 'num' }, fmt(c.u.votes2023.presidential.total)), h('td', c.exp), h('td', c.tgt))), foot))),
+    err, h('div', { class: 'row', style: 'margin-top:12px' }, save)));
+  totals();
+}
+
 // ---------- agent: My targets ----------
 function agentOutlook(root) {
   root.append(h('p', { class: 'muted' }, 'Loading your targets…'));
@@ -310,9 +379,10 @@ function agentOutlook(root) {
     const max = Math.max(1, ...units.flatMap((u) => [u.expected || 0, u.target || 0]));
     fill(root,
       h('div', { class: 'head' }, h('h2', `My targets · ${yearLabel(S)} election`), h('span', { class: 'muted' }, S.party_name ? `Party: ${S.party_name}` : 'Party to be announced')),
+      units.length ? h('p', { class: 'notice' }, 'Your expected voters and target votes are set by the administrator. Contact the administrator if a figure needs to change.') : null,
       !units.length ? h('div', { class: 'card' }, 'No polling units have been assigned to your account yet. Please contact the administrator.') : null,
       units.length ? h('div', { class: 'grid tiles kpis' },
-        statTile('My target votes', A.tgtUnits ? fmt(A.target) : '—', A.tgtUnits ? `${A.tgtUnits} of ${units.length} units have a target` : 'Set a target for each unit below', true),
+        statTile('My target votes', A.tgtUnits ? fmt(A.target) : '—', A.tgtUnits ? `${A.tgtUnits} of ${units.length} units have a target` : 'Not set by the administrator yet', true),
         statTile('My expected voters', A.expUnits ? fmt(A.expected) : '—', A.tgtUnits ? `${pct(share(A.expForTgt, A.target), 0)} of target` : `${A.expUnits} of ${units.length} units entered`),
         statTile('Registered voters', A.regUnits ? fmt(A.reg26) : fmt(A.reg23All), A.regUnits ? `2026 register · 2023: ${fmt(A.reg23Both)} · change ${changeText(A.reg23Both, A.reg26)}` : '2023 register (2026 not uploaded yet)'),
         statTile('Units on target', `${A.status.met} / ${units.length}`, `${A.status.track} on track · ${A.status.behind} behind`)) : null,
@@ -331,7 +401,7 @@ function agentOutlook(root) {
             h('div', h('span', `Expected voters ${yearLabel(S)}`), h('b', fmt(u.expected))),
             h('div', h('span', 'Target votes'), h('b', fmt(u.target)))),
           bullet(u.expected, u.target, max),
-          h('div', { class: 'row', style: 'align-items:center;justify-content:space-between;margin-top:10px' }, statusChip(k), h('button', { class: 'btn small', onclick: () => editOutlook(u, S, false, load) }, 'Update')));
+          h('div', { class: 'row', style: 'align-items:center;justify-content:space-between;margin-top:10px' }, statusChip(k), h('span', { class: 'muted small' }, 'Set by your administrator')));
       })) : null);
   }
   load().catch((e) => root.replaceChildren(h('div', { class: 'notice bad' }, e.message)));

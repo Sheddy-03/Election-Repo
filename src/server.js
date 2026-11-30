@@ -225,7 +225,7 @@ async function api(req, res, url) {
       return send(res, 200, { settings: await O.getSettings(), units: await O.outlookRows(await loadAll(), { agentId: user.id }) });
     }
     if (parts[1] === 'outlook' && parts.length === 3 && m === 'PUT') {
-      return send(res, 200, await O.saveOutlook(user, parts[2], body, { asAdmin: false }, audit));
+      throw new HttpError(403, 'Expected voters and targets are set by the administrator.');
     }
     if (parts[1] === 'units' && parts.length === 2 && m === 'GET') {
       const all = await loadAll();
@@ -254,6 +254,9 @@ async function api(req, res, url) {
     // ----- 2023 vs 2026/27 comparison -----
     if (parts[1] === 'outlook' && parts.length === 2 && m === 'GET') {
       return send(res, 200, { settings: await O.getSettings(), units: await O.outlookRows(await loadAll()) });
+    }
+    if (parts[1] === 'outlook' && parts.length === 2 && m === 'PUT') {
+      return send(res, 200, await O.saveOutlookBulk(user, body.items, body.label, audit));
     }
     if (parts[1] === 'outlook' && parts.length === 3 && m === 'PUT') {
       return send(res, 200, await O.saveOutlook(user, parts[2], body, { asAdmin: true }, audit));
